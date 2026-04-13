@@ -125,7 +125,7 @@ class VismaImport extends Import
                     $val = $item->{$target[0]}->{$target[1]}->{$target[2]}->{$target[3]};
                 }
 
-                $dataObject[$key] = $val;
+                $dataObject[$key] = $this->normalizeMetaValue($val);
 
                 if (count($target) == 5) {
                     if ($key === 'occupationclassifications' || $key === 'departments') {
@@ -265,6 +265,10 @@ class VismaImport extends Import
     }
 
     public function getDetails($guid) {
+        $guid = trim((string) $guid);
+        if ($guid === '') {
+            return null;
+        }
 
         //Get curl helper
         $curl = new \JobListings\Helper\Curl(true, $this->cacheTTL);
@@ -394,5 +398,22 @@ class VismaImport extends Import
         }
 
         return trim((string) $value);
+    }
+
+    private function normalizeMetaValue($value)
+    {
+        if ($value instanceof \SimpleXMLElement) {
+            return trim((string) $value);
+        }
+
+        if (is_array($value)) {
+            return array_map([$this, 'normalizeMetaValue'], $value);
+        }
+
+        if (is_object($value)) {
+            return trim((string) $value);
+        }
+
+        return $value;
     }
 }
