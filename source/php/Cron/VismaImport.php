@@ -354,26 +354,17 @@ class VismaImport extends Import
             return [];
         }
 
-        $contacts = $this->objectToArray($assignmentLoc->ContactPersons->ContactPerson);
-        if (!is_array($contacts)) {
-            return [];
-        }
-
-        // Single contact may be returned as a flat array, normalize to list.
-        if (isset($contacts['ContactName']) || isset($contacts['Telephone']) || isset($contacts['Title'])) {
-            $contacts = [$contacts];
-        }
-
         $normalizedContacts = [];
-        foreach ($contacts as $contact) {
-            if (!is_array($contact)) {
-                continue;
-            }
+        foreach ($assignmentLoc->ContactPersons->ContactPerson as $contactNode) {
+            $name = trim((string) ($contactNode->ContactName ?? ''));
+            $phone = trim((string) ($contactNode->Telephone ?? ''));
+            $cellphone = trim((string) ($contactNode->Cellphone ?? ''));
+            $position = trim((string) ($contactNode->Title ?? ''));
+            $email = trim((string) ($contactNode->Email ?? ''));
 
-            $name = $this->firstValue($contact['ContactName'] ?? '');
-            $phone = $this->firstValue($contact['Telephone'] ?? '');
-            $position = $this->firstValue($contact['Title'] ?? '');
-            $email = $this->firstValue($contact['Email'] ?? '');
+            if ($phone === '' && $cellphone !== '') {
+                $phone = $cellphone;
+            }
 
             if ($name === '' && $phone === '' && $position === '' && $email === '') {
                 continue;
