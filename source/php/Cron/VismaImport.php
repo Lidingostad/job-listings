@@ -19,6 +19,7 @@ class VismaImport extends Import
     public $detailsUrl = "https://recruit.visma.com/External/Feeds/AssignmentItem.ashx";
 
     public $settings; 
+    protected $contacts = [];
 
     public $baseNode = "Assignments";
     public $subNode = "Assignment";
@@ -58,31 +59,11 @@ class VismaImport extends Import
         )->days;
         $item->ReadMoreUrl = $this->settings['apply_base_link'] . $item->Guid; 
 
-        //Get full text
+        // Get full text and contacts from details feed when available.
         $details = $this->getDetails($item->Guid);
-        $item->Localization->AssignmentLoc->WorkDescr = implode("\r\n", array(
-            $details->Assignment->Localization->AssignmentLoc->DepartmentDescr,
-            PHP_EOL . PHP_EOL . "  <!--more-->". PHP_EOL . PHP_EOL,
-            '<h2>'. __('Work Description', 'job-listings') .'</h2>',
-            $details->Assignment->Localization->AssignmentLoc->WorkDescr,
-            '<h2>'. __('Qualifications', 'job-listings') .'</h2>',
-            $details->Assignment->Localization->AssignmentLoc->Qualifications,
-            '<h2>'. __('Other', 'job-listings') .'</h2>',
-            $details->Assignment->Localization->AssignmentLoc->AdditionalInfo
-        ));
-
-        //Contacts
-        $item->contact = array(); 
-        if(isset($details->Assignment->Localization->AssignmentLoc->ContactPersons->ContactPerson) && is_object($details->Assignment->Localization->AssignmentLoc->ContactPersons->ContactPerson) && !empty($details->Assignment->Localization->AssignmentLoc->ContactPersons->ContactPerson)) {
-            foreach($details->Assignment->Localization->AssignmentLoc->ContactPersons->ContactPerson as $key => $detail) {
-                $item->contact[] = array(
-                    'name' => isset($detail->ContactName) ? reset($detail->ContactName) : '',
-                    'phone' => isset($detail->Telephone) ? (string) $detail->Telephone : '',
-                    'phone_sanitized' => isset($detail->Telephone) ? preg_replace('/\D/', '', (string) $detail->Telephone) : '',
-                    'position' => isset($detail->Title) ? reset($detail->Title) : ''
-                );
-            }
-        }
+        $assignmentLoc = $this->getAssignmentLoc($details);
+        $item->Localization->AssignmentLoc->WorkDescr = $this->buildWorkDescription($item, $assignmentLoc);
+        $this->contacts[(string) $item->Guid] = $this->getContacts($assignmentLoc);
 
         return $item; 
     }
@@ -113,6 +94,9 @@ class VismaImport extends Import
 
             //Gather data
             foreach ($this->metaKeyMap() as $key => $target) {
+                if ($key === 'contact') {
+                    continue;
+                }
 
                 //Check if is default val
                 if(!is_array($target)) {
@@ -124,6 +108,7 @@ class VismaImport extends Import
                     continue; 
                 }
 
+                $val = null;
                 if (count($target) == 1) {
                     $val = $item->{$target[0]};
                 }
@@ -176,6 +161,7 @@ class VismaImport extends Import
                     }
                 }
             }
+            $dataObject['contact'] = $this->contacts[(string) $item->Guid] ?? [];
 
             //Get matching post
             $postObject = $this->getPost(
@@ -303,5 +289,110 @@ class VismaImport extends Import
         }
 
         return $data; 
+    }
+
+    private function getAssignmentLoc($details)
+    {
+        if (
+            !is_object($details) ||
+            !isset($details->Assignment->Localization->AssignmentLoc) ||
+            !is_object($details->Assignment->Localization->AssignmentLoc)
+        ) {
+            return null;
+        }
+
+        return $details->Assignment->Localization->AssignmentLoc;
+    }
+
+    private function buildWorkDescription($item, $assignmentLoc)
+    {
+        $fallbackWorkDescription = isset($item->Localization->AssignmentLoc->WorkDescr)
+            ? trim((string) $item->Localization->AssignmentLoc->WorkDescr)
+            : '';
+
+        if (!is_object($assignmentLoc)) {
+            return $fallbackWorkDescription;
+        }
+
+        $departmentDescription = isset($assignmentLoc->DepartmentDescr) ? trim((string) $assignmentLoc->DepartmentDescr) : '';
+        $workDescription = isset($assignmentLoc->WorkDescr) ? trim((string) $assignmentLoc->WorkDescr) : $fallbackWorkDescription;
+        $qualifications = isset($assignmentLoc->Qualifications) ? trim((string) $assignmentLoc->Qualifications) : '';
+        $additionalInfo = isset($assignmentLoc->AdditionalInfo) ? trim((string) $assignmentLoc->AdditionalInfo) : '';
+
+        $content = [];
+        if ($departmentDescription !== '') {
+            $content[] = $departmentDescription;
+        }
+
+        $content[] = PHP_EOL . PHP_EOL . "  <!--more-->" . PHP_EOL . PHP_EOL;
+
+        if ($workDescription !== '') {
+            $content[] = '<h2>' . __('Work Description', 'job-listings') . '</h2>';
+            $content[] = $workDescription;
+        }
+
+        if ($qualifications !== '') {
+            $content[] = '<h2>' . __('Qualifications', 'job-listings') . '</h2>';
+            $content[] = $qualifications;
+        }
+
+        if ($additionalInfo !== '') {
+            $content[] = '<h2>' . __('Other', 'job-listings') . '</h2>';
+            $content[] = $additionalInfo;
+        }
+
+        return implode("\r\n", $content);
+    }
+
+    private function getContacts($assignmentLoc)
+    {
+        if (!is_object($assignmentLoc) || !isset($assignmentLoc->ContactPersons->ContactPerson)) {
+            return [];
+        }
+
+        $contacts = $this->objectToArray($assignmentLoc->ContactPersons->ContactPerson);
+        if (!is_array($contacts)) {
+            return [];
+        }
+
+        // Single contact may be returned as a flat array, normalize to list.
+        if (isset($contacts['ContactName']) || isset($contacts['Telephone']) || isset($contacts['Title'])) {
+            $contacts = [$contacts];
+        }
+
+        $normalizedContacts = [];
+        foreach ($contacts as $contact) {
+            if (!is_array($contact)) {
+                continue;
+            }
+
+            $name = $this->firstValue($contact['ContactName'] ?? '');
+            $phone = $this->firstValue($contact['Telephone'] ?? '');
+            $position = $this->firstValue($contact['Title'] ?? '');
+            $email = $this->firstValue($contact['Email'] ?? '');
+
+            if ($name === '' && $phone === '' && $position === '' && $email === '') {
+                continue;
+            }
+
+            $normalizedContacts[] = [
+                'name' => $name,
+                'phone' => $phone,
+                'phone_sanitized' => preg_replace('/\D/', '', (string) $phone),
+                'position' => $position,
+                'email' => strtolower($email),
+            ];
+        }
+
+        return $normalizedContacts;
+    }
+
+    private function firstValue($value)
+    {
+        if (is_array($value)) {
+            $value = reset($value);
+        }
+
+        return trim((string) $value);
     }
 }
