@@ -128,36 +128,18 @@ class VismaImport extends Import
                 $dataObject[$key] = $this->normalizeMetaValue($val);
 
                 if (count($target) == 5) {
-                    if ($key === 'occupationclassifications' || $key === 'departments') {
-                        $val = $this->objectToArray($item->{$target[0]}->{$target[1]}->{$target[2]}->{$target[3]});
-                        if (is_array($val)) {
-                            for ($int = 0; $int < count($val); $int++) {
-                                if ($this->getArrayDepth($val) > 2) {
-                                    $level = $val[$int]['Level'];
-                                    if ($key === 'departments') {
-                                        if ($level == 2) {
-                                            $dataObject[$key] = ($val[$int]['Name'] != '' && $val[$int]['Name'] != null) ? $val[$int]['Name'] : '';
-                                        }
-                                    } else {
-                                        if ($level == 1) {
-                                            $dataObject[$key] = $val[$int]['Name'];
-                                        }
-                                    }
+                    if ($key === 'occupationclassifications') {
+                        $dataObject[$key] = $this->getClassificationNameByLevel(
+                            $item->{$target[0]}->{$target[1]}->{$target[2]}->{$target[3]},
+                            1
+                        );
+                    }
 
-                                } else {
-                                    $level = $val['Level'];
-                                    if ($key === 'departments') {
-                                        if ($level == 2) {
-                                            $dataObject[$key] = ($val['Name'] != '' && $val['Name'] != null) ? $val['Name'] : '';
-                                        }
-                                    } else {
-                                        if ($level == 1) {
-                                            $dataObject[$key] = $val['Name'];
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    if ($key === 'departments') {
+                        $dataObject[$key] = $this->getClassificationNameByLevel(
+                            $item->{$target[0]}->{$target[1]}->{$target[2]}->{$target[3]},
+                            2
+                        );
                     }
                 }
             }
@@ -406,5 +388,22 @@ class VismaImport extends Import
         }
 
         return $value;
+    }
+
+    private function getClassificationNameByLevel($nodes, int $level): string
+    {
+        if ($nodes instanceof \SimpleXMLElement) {
+            foreach ($nodes as $node) {
+                if ((int) ($node->Level ?? 0) === $level) {
+                    return trim((string) ($node->Name ?? ''));
+                }
+            }
+
+            if ((int) ($nodes->Level ?? 0) === $level) {
+                return trim((string) ($nodes->Name ?? ''));
+            }
+        }
+
+        return '';
     }
 }
