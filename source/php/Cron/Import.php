@@ -217,7 +217,7 @@ class Import
                 ),
                 'post_type' => $this->postType,
                 'posts_per_page' => 1,
-                'post_status' => 'all'
+                'post_status' => 'any'
             )
         );
 
@@ -322,10 +322,22 @@ class Import
      */
     public function getLocalPosts()
     {
-        $posts = get_posts([
+        $args = [
             'post_type' => $this->postType,
+            'post_status' => 'any',
             'numberposts' => -1
-        ]);
+        ];
+
+        if (!empty($this->sourceSystem)) {
+            $args['meta_query'] = [
+                [
+                    'key' => 'source_system',
+                    'value' => $this->sourceSystem
+                ]
+            ];
+        }
+
+        $posts = get_posts($args);
 
         foreach ($posts as $post) {
             $post->uuid = get_post_meta($post->ID, 'uuid', true);

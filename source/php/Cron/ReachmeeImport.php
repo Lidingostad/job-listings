@@ -8,6 +8,7 @@ namespace JobListings\Cron;
  */
 class ReachmeeImport extends Import
 {
+    public $sourceSystem = "ReachMee";
     public $curlMethod = "GET";
     public $baseUrl = "";
     public $queryParams = array();

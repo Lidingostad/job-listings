@@ -11,6 +11,7 @@ class VismaImport extends Import
 
     public $uuid = ""; //The unique identifier of each item in XML
 
+    public $sourceSystem = "Visma";
     public $curlMethod = "GET";
     public $baseUrl = "";
     public $queryParams = array();
@@ -108,22 +109,7 @@ class VismaImport extends Import
                     continue; 
                 }
 
-                $val = null;
-                if (count($target) == 1) {
-                    $val = $item->{$target[0]};
-                }
-
-                if (count($target) == 2) {
-                    $val = $item->{$target[0]}->{$target[1]};
-                }
-
-                if (count($target) == 3) {
-                    $val = $item->{$target[0]}->{$target[1]}->{$target[2]};
-                }
-
-                if (count($target) == 4) {
-                    $val = $item->{$target[0]}->{$target[1]}->{$target[2]}->{$target[3]};
-                }
+                $val = $this->getXmlValueByPath($item, $target);
 
                 $dataObject[$key] = $this->normalizeMetaValue($val);
 
@@ -144,6 +130,10 @@ class VismaImport extends Import
                 }
             }
             $dataObject['contact'] = $this->contacts[(string) $item->Guid] ?? [];
+
+            if (!empty($dataObject['uuid'])) {
+                $this->importedUuids[] = (int) $dataObject['uuid'];
+            }
 
             //Get matching post
             $postObject = $this->getPost(
@@ -178,7 +168,7 @@ class VismaImport extends Import
                 );
 
                 //Diff data
-                if (count(array_unique($updateDiff)) != count($updateDiff)) {
+                if (count(array_unique($updateDiff)) != (count($updateDiff) / 2)) {
                     wp_update_post(
                         array(
                             'ID' => $postId,
@@ -385,6 +375,26 @@ class VismaImport extends Import
 
         if (is_object($value)) {
             return trim((string) $value);
+        }
+
+        return $value;
+    }
+
+    private function getXmlValueByPath($item, array $path)
+    {
+        $value = $item;
+
+        foreach ($path as $key) {
+            if ($key === '@attributes') {
+                $value = $value instanceof \SimpleXMLElement ? $value->attributes() : null;
+                continue;
+            }
+
+            if (!is_object($value) || !isset($value->{$key})) {
+                return '';
+            }
+
+            $value = $value->{$key};
         }
 
         return $value;
